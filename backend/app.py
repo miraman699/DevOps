@@ -1,7 +1,9 @@
+import os
 from pathlib import Path
 import joblib
 import pandas as pd
 from flask import Flask, jsonify, request
+from flask_cors import CORS
 
 BASE = Path(__file__).resolve().parent
 BUNDLE = joblib.load(BASE / "models/model_bundle.joblib")
@@ -19,6 +21,15 @@ TARGET_MAPPING = BUNDLE.get("target_mapping", {
 })
 
 app = Flask(__name__)
+CORS(app, origins=["http://localhost:4200", "http://127.0.0.1:4200"])
+
+@app.get("/")
+def home():
+    return jsonify(
+        message="Welcome to the Forest Cover Type Flask Backend!",
+        status="ok",
+        endpoints=["/health", "/predict"]
+    )
 
 @app.get("/health")
 def health():
@@ -68,4 +79,6 @@ def predict():
         return jsonify(error="Prediction processing failed"), 500
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host=host, port=port, debug=False)

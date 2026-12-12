@@ -79,10 +79,11 @@ pytest -q backend/tests
 ```
 **Output:**
 ```
-.....                                                                    [100%]
-5 passed in 2.06s
+......                                                                   [100%]
+6 passed in 5.29s
 ```
 - `test_source_files_exist`: Verifies all architectural components exist.
+- `test_home`: Validates `/` root welcome JSON metadata.
 - `test_health`: Validates `/health` status and feature count (54).
 - `test_predict_valid`: Validates 200 OK and prediction payload format.
 - `test_predict_missing_feature`: Validates 400 Bad Request on incomplete schema.
@@ -101,3 +102,13 @@ pytest -q backend/tests
 3. **GitHub Pages Static Deployment Boundary:**
    - *Requirement:* Pages serves only static client assets and cannot execute Python.
    - *Resolution:* Implemented dynamic client host check in `app.ts` (`deployedStatic`), displaying an informative notice on GitHub Pages while enabling full live API execution locally on `localhost:4200` via dev proxy.
+4. **Docker Container Networking & CORS:**
+   - *Issue:* Inside Docker Compose, `frontend` and `backend` run in separate containers so `127.0.0.1:5000` from the frontend container does not reach Flask, and Flask previously bound `127.0.0.1`.
+   - *Resolution:* Updated `backend/app.py` to bind `0.0.0.0:5000` with `Flask-Cors` enabled for `http://localhost:4200`, and added `frontend/proxy.docker.conf.json` targeting `http://backend:5000` for `frontend/Dockerfile` while preserving `proxy.conf.json` for local host development.
+
+---
+
+## 5. Notebook Benchmark & Docker Verification Scope
+
+* **Notebook Execution (`Forest_Cover_Type_Advanced_Benchmark.ipynb`):** Executed all 29 cells end-to-end against UCI Dataset 31 (`581,012` rows), yielding Paper Split accuracies of `58.38%` (LDA), `59.76%` (Paper ANN), `71.63%` (Modern Deep MLP), `75.13%` (LightGBM Paper Split), `87.27%` (LightGBM 80/20 Split), and exporting `backend/models/model_bundle.joblib` (`83.97%` validation accuracy on the 3,780-row validation split).
+* **Containerization & CI:** Configured `backend/Dockerfile`, `frontend/Dockerfile`, `.dockerignore` files, `compose.yaml`, and `.github/workflows/docker-build.yml` (`docker compose config -q`, `docker compose build`, and container health-check smoke test on `ubuntu-latest`).

@@ -704,10 +704,66 @@ cells.append(nbf.v4.new_markdown_cell("""## 12. Ecological Synthesis & Scientifi
    - Proximity to roadways and historic wildfire ignition points provide crucial secondary ecological indicators regarding disturbance history and microclimates.
 """))
 
+cells.append(nbf.v4.new_markdown_cell("""## 13. Production ML Pipeline Export & Verification
+
+To deploy our research into the containerized Flask REST API (`backend/app.py`), we package a reproducible 54-feature `scikit-learn` `Pipeline` (`StandardScaler` + `RandomForestClassifier`) trained on the Blackard & Dean (1999) 11,340-row training split, evaluate it on the 3,780-row validation split, export `backend/models/model_bundle.joblib`, and save representative non-sensitive validation samples to `data/sample_inputs.csv`.
+"""))
+
+cells.append(nbf.v4.new_code_cell("""# 15. Build, Evaluate & Export Production ML Pipeline
+from pathlib import Path
+import joblib
+from sklearn.pipeline import Pipeline
+from sklearn.ensemble import RandomForestClassifier
+
+RAW_FEATURES = [
+    'Elevation', 'Aspect', 'Slope',
+    'Horizontal_Distance_To_Hydrology', 'Vertical_Distance_To_Hydrology',
+    'Horizontal_Distance_To_Roadways',
+    'Hillshade_9am', 'Hillshade_Noon', 'Hillshade_3pm',
+    'Horizontal_Distance_To_Fire_Points'
+] + [f'Wilderness_Area_{i}' for i in range(1, 5)] + [f'Soil_Type_{i}' for i in range(1, 41)]
+
+X_train_raw = df.iloc[:11340][RAW_FEATURES]
+y_train_raw = df.iloc[:11340]['Cover_Type']
+X_val_raw = df.iloc[11340:15120][RAW_FEATURES]
+y_val_raw = df.iloc[11340:15120]['Cover_Type']
+
+prod_pipeline = Pipeline([
+    ('preprocess', StandardScaler()),
+    ('model', RandomForestClassifier(
+        n_estimators=100,
+        max_depth=16,
+        random_state=42,
+        n_jobs=-1
+    ))
+])
+
+prod_pipeline.fit(X_train_raw, y_train_raw)
+val_acc = prod_pipeline.score(X_val_raw, y_val_raw)
+print(f"Production Pipeline Validation Accuracy (3,780 rows): {val_acc * 100:.2f}%")
+
+sample_df = X_val_raw.iloc[:5].copy()
+Path('data').mkdir(parents=True, exist_ok=True)
+sample_df.to_csv('data/sample_inputs.csv', index=False)
+
+bundle = {
+    'pipeline': prod_pipeline,
+    'features': RAW_FEATURES,
+    'task': 'classification',
+    'model_version': '1.0',
+    'target_mapping': COVER_TYPE_MAP
+}
+
+Path('backend/models').mkdir(parents=True, exist_ok=True)
+bundle_path = Path('backend/models/model_bundle.joblib')
+joblib.dump(bundle, bundle_path)
+print(f"Exported model bundle to {bundle_path} ({bundle_path.stat().st_size:,} bytes)")
+"""))
+
 for cell in cells:
     nb.cells.append(cell)
 
-output_path = r"C:\Users\233002\.gemini\antigravity\scratch\covertype\Forest_Cover_Type_Advanced_Benchmark.ipynb"
+output_path = "Forest_Cover_Type_Advanced_Benchmark.ipynb"
 with open(output_path, "w", encoding="utf-8") as f:
     nbf.write(nb, f)
 

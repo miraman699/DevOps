@@ -133,6 +133,27 @@ curl.exe --noproxy "*" -i -X POST "http://localhost:4200/api/predict" \
 
 ---
 
+## 🐳 Docker & Docker Compose Execution
+
+The project includes separate Dockerfiles for the Flask API (`backend/Dockerfile`) and Angular frontend (`frontend/Dockerfile`), `.dockerignore` exclusions to keep local dependencies and large raw datasets (`covtype.data`, `covtype_with_header.csv`, `covertype.zip`) out of Docker build contexts, and a root `compose.yaml` orchestrating both services on a shared bridge network.
+
+```bash
+# Build and start both containers
+docker compose up --build
+
+# Or run in detached mode and inspect container status
+docker compose up -d
+docker compose ps
+
+# Stop and remove containers
+docker compose down
+```
+
+* **Frontend Container (`covertype-frontend`):** `http://localhost:4200` (uses `frontend/proxy.docker.conf.json` to forward `/api` to `http://backend:5000`).
+* **Backend Container (`covertype-backend`):** `http://localhost:5000` (Flask listening on `0.0.0.0:5000` with `Flask-Cors` enabled for `http://localhost:4200`).
+
+---
+
 ## 📁 Repository Directory Structure
 
 ```
@@ -140,10 +161,13 @@ DevOps/
 ├── .github/
 │   └── workflows/
 │       ├── ci.yml                    # Automated pytest & Angular build CI
+│       ├── docker-build.yml          # Automated Docker Compose build & smoke test CI
 │       └── pages.yml                 # Automated GitHub Pages static deploy
 ├── backend/
-│   ├── app.py                       # Flask REST API with schema validation
-│   ├── requirements.txt             # Pinned backend dependencies
+│   ├── Dockerfile                    # Python 3.12-slim Flask API container
+│   ├── .dockerignore                 # Excludes venv, __pycache__, .git
+│   ├── app.py                       # Flask REST API with CORS & schema validation
+│   ├── requirements.txt             # Pinned backend dependencies + flask-cors
 │   ├── make_payload.py              # Sample payload generation script
 │   ├── test_pipeline.py             # Direct scikit-learn inference check
 │   ├── test_payload.json            # Safe non-sensitive 54-feature test vector
@@ -157,9 +181,12 @@ DevOps/
 │   └── sample_inputs.csv            # Non-sensitive representative sample rows
 ├── docs/
 │   ├── environment.txt              # Software versions record (Stage 2.7)
-│   └── verification_and_evidence.md # Evidence logs and terminal matrix
+│   └── verification_and_evidence.md # Evidence logs, Docker architecture & paper section
 ├── frontend/                        # Angular 22 Standalone Application
-│   ├── proxy.conf.json              # Dev proxy forwarding /api to Flask :5000
+│   ├── Dockerfile                    # Node 24-alpine Angular dev server container
+│   ├── .dockerignore                 # Excludes node_modules, dist, .angular, .git
+│   ├── proxy.conf.json              # Local dev proxy forwarding /api to 127.0.0.1:5000
+│   ├── proxy.docker.conf.json       # Docker Compose proxy forwarding /api to backend:5000
 │   ├── package.json
 │   ├── angular.json
 │   └── src/
@@ -171,6 +198,11 @@ DevOps/
 │           ├── app.ts               # Component logic & preset synchronization
 │           ├── app.html             # Glassmorphic UI with probability bars
 │           └── app.css              # Apple/Awwwards-grade styling
+├── compose.yaml                     # Multi-container orchestration (backend + frontend)
+├── Forest_Cover_Type_Advanced_Benchmark.ipynb # Full EDA, benchmarks & pipeline export
+├── create_advanced_notebook.py      # Reproducible notebook generator script
+├── download_data.py                 # UCI Covertype dataset downloader
+├── prepare_pipeline.py              # Standalone pipeline trainer & bundler
 ├── .gitignore                       # Clean repository exclusions
 └── README.md                        # Comprehensive system documentation
 ```
@@ -180,15 +212,24 @@ DevOps/
 ## 🌐 GitHub Actions & CI/CD Pipeline
 
 * **`ci.yml` (Continuous Integration):**
-  * Runs on Ubuntu 24.04 runner for every branch push and pull request.
+  * Runs on Ubuntu runner for every branch push and pull request.
   * Backend job sets up Python 3.12, installs requirements, and runs pytest test suites (`test_structure.py` and `test_api.py`).
   * Frontend job sets up Node.js 24, performs clean install `npm ci`, runs Angular unit tests, and builds production bundles.
+* **`docker-build.yml` (Docker Build & Compose Smoke CI):**
+  * Runs on every push and pull request targeting `main`.
+  * Checks out the repository, validates `compose.yaml`, executes `docker compose build` for both `backend` and `frontend` images, and starts the stack to smoke-test `http://localhost:5000/health` and `http://localhost:4200/api/health`.
 * **`pages.yml` (Continuous Deployment):**
   * Runs only after the `Full-stack CI` workflow succeeds for a commit on `main`.
   * Checks out the exact commit validated by CI, so an unvalidated revision is never published.
   * Compiles Angular with `--base-href /DevOps/`.
   * Deploys static build artifact (`frontend/dist/frontend/browser`) directly to GitHub Pages.
   * Before the first deploy, set repository **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. If that setting is saved after a CI run, use `workflow_dispatch` in this workflow to retry deployment.
+
+---
+
+## 📄 Reproducibility & Deployment (Research Paper Subsection)
+
+To ensure full experimental reproducibility, the benchmark notebook (`Forest_Cover_Type_Advanced_Benchmark.ipynb`) and full-stack inference application are packaged in a single version-controlled repository (`https://github.com/miraman699/DevOps`) using a decoupled client–server architecture: an Angular 22 TypeScript frontend (`:4200`) communicating via REST/JSON (`/api/health`, `/api/predict`) with a Python Flask 3.1.3 backend (`:5000`) serving a serialized `scikit-learn` `Pipeline` (`StandardScaler` + `RandomForestClassifier`, 83.97% validation accuracy on the 3,780-row Blackard & Dean split). Both services are containerized via independent Dockerfiles (`backend/Dockerfile` on `python:3.12-slim` and `frontend/Dockerfile` on `node:24-alpine`), isolated from host dependencies and raw datasets (>75 MB CSVs) through `.gitignore` and `.dockerignore`, and orchestrated with `compose.yaml`. Automated GitHub Actions workflows (`ci.yml`, `docker-build.yml`, and `pages.yml`) verify Python unit tests, Angular unit/production builds, and clean Linux-runner `docker compose build` + container health checks on every push to `main`. Note the engineering boundary of this CI evidence: a passing Docker build workflow proves that the configured images build and pass container health checks on a clean runner; it does not, by itself, prove statistical generalization accuracy or provide persistent public backend hosting (GitHub Pages hosts only the static frontend UI).
 
 ---
 

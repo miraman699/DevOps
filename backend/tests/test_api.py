@@ -8,6 +8,11 @@ from app import app, FEATURES
 
 PAYLOAD = json.loads((ROOT / "backend/test_payload.json").read_text(encoding="utf-8"))
 
+def test_home():
+    response = app.test_client().get("/")
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "ok"
+
 def test_health():
     response = app.test_client().get("/health")
     assert response.status_code == 200

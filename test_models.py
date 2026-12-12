@@ -8,7 +8,7 @@ from sklearn.metrics import accuracy_score, classification_report, f1_score
 import lightgbm as lgb
 
 print("Loading data...")
-df = pd.read_csv(r"C:\Users\233002\.gemini\antigravity\scratch\covertype\covtype_with_header.csv")
+df = pd.read_csv("covtype_with_header.csv")
 print(f"Loaded: {df.shape}")
 
 # Exact paper splits
