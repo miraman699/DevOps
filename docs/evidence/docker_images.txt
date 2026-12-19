@@ -1,0 +1,3 @@
+covertype/backend-php:v1.0.0    406e9fbcb0a7        713MB          177MB   U    
+covertype/frontend:v1.0.0       0adad9c7fe9b       74.1MB         21.1MB   U    
+covertype/ml-service:v1.0.0     0a6988de3c3b        864MB          251MB   U    

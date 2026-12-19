@@ -1,0 +1,27 @@
+[PASS] frontend serves Angular index.html
+[PASS] frontend serves runtime env.js
+[PASS] PHP health via frontend proxy
+[PASS] PHP orchestrates healthy ML service
+[PASS] response produced by PHP backend
+[PASS] PHP health on published backend port
+[PASS] CORS preflight allowed for configured origin
+[PASS] CORS denies unknown origin
+[PASS] user registration returns 201 + token
+[PASS] duplicate registration rejected (409)
+[PASS] wrong password rejected (401)
+[PASS] login returns token
+[PASS] session /me returns user
+[PASS] catalog lists records
+[PASS] catalog filter by cover type
+[PASS] record detail has 54 features
+[PASS] missing record returns 404
+[PASS] prediction requires authentication (401)
+[PASS] invalid features rejected (422)
+[PASS] prediction submissions stored (201)
+[PASS] ML result has 7 class probabilities summing to 1
+[PASS] ML model is the proposed CFA-ExtraTrees
+[PASS] Krummholz records mostly classified correctly (>=7/10)
+[PASS] history lists submitted results
+[PASS] submitted result retrievable
+
+25/25 E2E assertions passed

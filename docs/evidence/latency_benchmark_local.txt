@@ -1,0 +1,4 @@
+GET /api/health {'n': 100, 'p50_ms': 11.7, 'p95_ms': 25.4, 'mean_ms': 13.9}
+GET /api/records {'n': 100, 'p50_ms': 8.2, 'p95_ms': 22.4, 'mean_ms': 10.8}
+POST /api/predict {'n': 100, 'p50_ms': 51.5, 'p95_ms': 72.5, 'mean_ms': 54.4}
+{"GET /api/health": {"n": 100, "p50_ms": 11.7, "p95_ms": 25.4, "mean_ms": 13.9}, "GET /api/records": {"n": 100, "p50_ms": 8.2, "p95_ms": 22.4, "mean_ms": 10.8}, "POST /api/predict": {"n": 100, "p50_ms": 51.5, "p95_ms": 72.5, "mean_ms": 54.4}}
