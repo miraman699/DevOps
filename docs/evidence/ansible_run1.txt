@@ -1,0 +1,68 @@
+[WARNING]: Ansible is being run in a world writable directory (/ansible),
+ignoring it as an ansible.cfg source. For more information see
+https://docs.ansible.com/ansible/devel/reference_appendices/config.html#cfg-in-
+world-writable-dir
+
+PLAY [Install & verify monitoring tools across all app containers] *************
+
+TASK [Detect package manager] **************************************************
+ok: [covertype-backend-php]
+ok: [covertype-ml-service]
+ok: [covertype-frontend]
+
+TASK [Fail on unsupported base image] ******************************************
+ok: [covertype-frontend] => {
+    "changed": false,
+    "msg": "All assertions passed"
+}
+ok: [covertype-backend-php] => {
+    "changed": false,
+    "msg": "All assertions passed"
+}
+ok: [covertype-ml-service] => {
+    "changed": false,
+    "msg": "All assertions passed"
+}
+
+TASK [Find which monitoring tools are missing] *********************************
+ok: [covertype-frontend]
+ok: [covertype-backend-php]
+ok: [covertype-ml-service]
+
+TASK [Install monitoring packages (Alpine / apk)] ******************************
+skipping: [covertype-backend-php]
+skipping: [covertype-ml-service]
+changed: [covertype-frontend]
+
+TASK [Install monitoring packages (Debian / apt)] ******************************
+skipping: [covertype-frontend]
+changed: [covertype-backend-php]
+changed: [covertype-ml-service]
+
+TASK [Verify every tool runs] **************************************************
+ok: [covertype-frontend] => (item=htop --version)
+ok: [covertype-backend-php] => (item=htop --version)
+ok: [covertype-ml-service] => (item=htop --version)
+ok: [covertype-frontend] => (item=curl --version)
+ok: [covertype-backend-php] => (item=curl --version)
+ok: [covertype-ml-service] => (item=curl --version)
+ok: [covertype-frontend] => (item=netstat --version)
+ok: [covertype-backend-php] => (item=netstat --version)
+ok: [covertype-ml-service] => (item=netstat --version)
+
+TASK [Report installed versions] ***********************************************
+ok: [covertype-frontend] => {
+    "msg": "covertype-frontend → ['htop 3.3.0', 'curl 8.12.1 (x86_64-alpine-linux-musl) libcurl/8.12.1 OpenSSL/3.3.3 zlib/1.3.1 brotli/1.1.0 zstd/1.5.6 c-ares/1.34.5 libidn2/2.3.7 libpsl/0.21.5 nghttp2/1.64.0', 'net-tools 2.10']"
+}
+ok: [covertype-backend-php] => {
+    "msg": "covertype-backend-php → ['htop 3.4.1', 'curl 8.14.1 (x86_64-pc-linux-gnu) libcurl/8.14.1 OpenSSL/3.5.10 zlib/1.3.1 brotli/1.1.0 zstd/1.5.7 libidn2/2.3.8 libpsl/0.21.2 libssh2/1.11.1 nghttp2/1.64.0 nghttp3/1.8.0 librtmp/2.3 OpenLDAP/2.6.10', 'net-tools 2.10']"
+}
+ok: [covertype-ml-service] => {
+    "msg": "covertype-ml-service → ['htop 3.4.1', 'curl 8.14.1 (x86_64-pc-linux-gnu) libcurl/8.14.1 OpenSSL/3.5.10 zlib/1.3.1 brotli/1.1.0 zstd/1.5.7 libidn2/2.3.8 libpsl/0.21.2 libssh2/1.11.1 nghttp2/1.64.0 nghttp3/1.8.0 librtmp/2.3 OpenLDAP/2.6.10', 'net-tools 2.10']"
+}
+
+PLAY RECAP *********************************************************************
+covertype-backend-php      : ok=6    changed=1    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+covertype-frontend         : ok=6    changed=1    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+covertype-ml-service       : ok=6    changed=1    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+

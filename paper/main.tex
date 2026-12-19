@@ -1,0 +1,305 @@
+% =====================================================================
+%  Journal manuscript — IEEE journal format (official IEEEtran class)
+%  Target journal: IEEE Journal of Selected Topics in Applied Earth
+%  Observations and Remote Sensing (JSTARS)
+%  Compile:  pdflatex main && bibtex main && pdflatex main && pdflatex main
+%  (also compiles unchanged on Overleaf)
+% =====================================================================
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\scriptsize, breaklines=true, frame=single,
+        columns=fullflexible, keepspaces=true, xleftmargin=2pt, xrightmargin=2pt}
+
+\graphicspath{{figures/}}
+
+\emergencystretch=1.5em
+\begin{document}
+
+\title{Cartographic Feature Augmentation for Extremely Randomized Trees in Forest Cover Type Mapping: A Reproducible, Containerized Multi-Technology Deployment}
+
+\author{Aman~Mir%
+\thanks{A.~Mir is with the Department of Creative Technologies, BS Software Engineering (Semester VII), Air University, Islamabad, Pakistan (e-mail: 233002@students.au.edu.pk).}%
+\thanks{Code, data, CI/CD pipelines and deployment scripts: \url{https://github.com/miraman699/DevOps}.}}
+
+\markboth{IEEE Journal of Selected Topics in Applied Earth Observations and Remote Sensing (Manuscript), December~2026}%
+{Mir: Cartographic Feature Augmentation for Forest Cover Type Mapping}
+
+\maketitle
+
+\begin{abstract}
+Predicting forest cover type from cartographic variables alone is a long-standing benchmark for inventory support in regions where field surveys are expensive. Blackard and Dean (1999) reported 70.58\,\% accuracy with a backpropagation neural network and 58.38\,\% with linear discriminant analysis on the UCI Covertype data, using a strict protocol of only 11{,}340 training cells and 565{,}892 held-out test cells. This paper proposes \emph{CFA-ExtraTrees}, an Extremely Randomized Trees classifier preceded by a Cartographic Feature Augmentation (CFA) layer that adds 16 physically motivated variables (Euclidean and elevation-adjusted hydrology distances, pairwise road/fire/water distance interactions, circular aspect encodings, hillshade statistics and compacted categorical indices). Under the original protocol, CFA-ExtraTrees reaches $78.51\pm0.06\,\%$ test accuracy (macro-F1 67.43\,\%, Cohen's $\kappa=0.669$) over three seeds, versus 67.39\,\% for a re-implemented 54--120--7 neural baseline, 58.38\,\% for LDA (an exact reproduction of the published figure) and 73.40\,\% for a Random Forest. An ablation shows that CFA contributes $+4.6$ points to Extra Trees and $+2.4$ points to Random Forest, and McNemar tests confirm all gains ($p<10^{-300}$). Beyond the model, we contribute an end-to-end, production-grade research deployment: an Angular user interface, a PHP~8.3 REST backend for authentication, record catalog and result management, and a Python inference microservice, orchestrated with Docker Compose, validated by decoupled backend and frontend CI pipelines plus a combined end-to-end quality gate in GitHub Actions, deployed on AWS EC2, and configured with an idempotent Ansible playbook. The full stack answers an inference request through three containers with a median latency of 51.5\,ms.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Forest cover type, cartographic variables, extremely randomized trees, feature engineering, reproducible research, MLOps, Docker, continuous integration, AWS EC2, Ansible.
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------
+\section{Introduction}
+\IEEEPARstart{A}{ccurate} forest cover maps support wildfire planning, habitat management and timber inventory. Remote sensing provides spectral evidence, but for many management units the only consistently available inputs are digital elevation models (DEMs), hydrography, road and fire-history layers, and soil surveys. Blackard and Dean~\cite{blackard1999} showed that such \emph{cartographic} variables alone can predict the dominant tree species of $30\times30$\,m cells in the Roosevelt National Forest (Colorado, USA). Their study released the dataset that became the UCI Covertype benchmark~\cite{uci_covertype}, and its protocol is deliberately data-scarce: models are fitted on only 11{,}340 cells (1{,}620 per class) and scored on 565{,}892 cells whose class distribution is heavily imbalanced.
+
+Since then, tree ensembles have often matched or beaten neural networks on tabular data~\cite{grinsztajn2022, shwartz2022}. The raw Covertype variables, however, encode physical relationships only implicitly: horizontal and vertical distances to water are separate columns, aspect is a circular angle stored as a linear integer, and soil and wilderness are one-hot blocks that fragment axis-aligned splits. We argue that exposing these relations explicitly is a cheap and interpretable way to raise accuracy in the low-data regime.
+
+A second problem is reproducibility. Research models are frequently published without the software needed to run them~\cite{pineau2021, sculley2015}. The capstone setting of this work requires that the semester research be delivered as a multi-technology system with automated delivery. We therefore treat deployment as part of the contribution and report it with the same care as the model.
+
+The contributions of this paper are:
+\begin{enumerate}
+\item \textbf{CFA-ExtraTrees}, a pipeline that pairs a 16-feature Cartographic Feature Augmentation layer with Extremely Randomized Trees~\cite{geurts2006}. Under the original Blackard--Dean protocol it improves test accuracy by 11.1 points over the neural baseline and 5.1 points over Random Forest.
+\item A controlled ablation and significance analysis (three seeds, McNemar tests~\cite{mcnemar1947, dietterich1998}). It separates the effect of the features from the effect of the learner.
+\item A reproducible multi-technology deployment: Angular UI $\rightarrow$ PHP REST API $\rightarrow$ Python inference service. It ships with Docker Compose, decoupled and combined GitHub Actions pipelines, AWS EC2 hosting and Ansible configuration management, and all artefacts are versioned in one repository.
+\end{enumerate}
+
+% ---------------------------------------------------------------------
+\section{Related Work}
+\subsection{Forest cover classification from cartographic data}
+Blackard and Dean~\cite{blackard1999} compared a 54--120--7 backpropagation network with Gaussian discriminant analysis and reported 70.58\,\% and 58.38\,\% test accuracy. The Covertype data later became a standard large-scale benchmark for decision trees, ensembles and gradient boosting~\cite{breiman2001, chen2016}. Most later studies use random splits of all 581{,}012 cells, which inflates accuracy to above 95\,\% because nearby cells are spatially correlated. We instead keep the original data-scarce split, which makes our numbers directly comparable to~\cite{blackard1999}.
+
+\subsection{Tree ensembles and tabular feature engineering}
+Random Forests~\cite{breiman2001} average bootstrapped trees grown on random feature subsets. Extremely Randomized Trees (Extra Trees)~\cite{geurts2006} also randomize the split thresholds, which lowers variance and is attractive when data are few. Benchmarks~\cite{grinsztajn2022, shwartz2022} attribute the strength of trees on tabular data to their robustness to uninformative features and irregular target functions. They also note that rotations or combinations of features, which trees cannot learn with axis-aligned splits, can help; this is the gap CFA targets.
+
+\subsection{Reproducibility, MLOps and DevOps}
+Containerization~\cite{merkel2014, boettiger2015} fixes the software environment, while continuous integration and delivery~\cite{shahin2017} automate testing and release. MLOps frameworks~\cite{kreuzberger2023, sculley2015} extend these practices to models, emphasizing versioned data, automated validation and monitored serving. Our pipeline applies these principles to a heterogeneous stack (TypeScript, PHP, Python), where each tier has its own toolchain and failure modes.
+
+% ---------------------------------------------------------------------
+\section{Dataset and Problem Definition}
+The UCI Covertype dataset~\cite{uci_covertype} contains 581{,}012 cells from four wilderness areas (Rawah, Neota, Comanche Peak, Cache la Poudre) with 54 inputs: 10 continuous topographic variables (elevation, aspect, slope, horizontal and vertical distance to hydrology, horizontal distance to roadways and fire points, and hillshade at 9\,am, noon and 3\,pm), 4 binary wilderness indicators and 40 binary soil-type indicators. The target is one of seven cover types (Table~\ref{tab:data}). The data contain no missing values; our preprocessing script verifies this and checks that the one-hot groups are valid.
+
+Following~\cite{blackard1999} and the dataset documentation, the first 11{,}340 rows form the training set, the next 3{,}780 the validation set (both balanced, 1{,}620 and 540 per class), and the remaining 565{,}892 rows the test set. The test set is strongly imbalanced, with Lodgepole Pine at 49.7\,\% and Cottonwood/Willow at 0.10\,\%, so we report macro-F1, Cohen's $\kappa$ and per-class recall in addition to accuracy.
+
+\begin{table}[!t]
+\centering
+\caption{Class Distribution of the Held-out Test Partition}
+\label{tab:data}
+\begin{tabular}{clrr}
+\toprule
+ID & Cover type & Test cells & Share (\%) \\
+\midrule
+1 & Spruce/Fir        & 209{,}680 & 37.05 \\
+2 & Lodgepole Pine    & 281{,}141 & 49.68 \\
+3 & Ponderosa Pine    &  33{,}594 &  5.94 \\
+4 & Cottonwood/Willow &     587   &  0.10 \\
+5 & Aspen             &   7{,}333 &  1.30 \\
+6 & Douglas-fir       &  15{,}207 &  2.69 \\
+7 & Krummholz         &  18{,}350 &  3.24 \\
+\midrule
+  & Total             & 565{,}892 & 100.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Methodology}
+\subsection{Baselines}
+\textbf{LDA:} linear discriminant analysis on standardized inputs, the classical statistics baseline of~\cite{blackard1999}.
+\textbf{ANN 54--120--7:} a one-hidden-layer perceptron with 120 logistic units, matching the published topology. We train it with Adam, $L_2=10^{-4}$, and early stopping on a 10\,\% internal split; the original work used plain backpropagation tuned over many hours.
+\textbf{Random Forest (RF)} and \textbf{Extra Trees (ET):} 300 fully grown trees with $\sqrt{d}$ features per split, trained on the raw 54 inputs.
+
+\subsection{Cartographic Feature Augmentation (CFA)}
+CFA is a stateless scikit-learn transformer~\cite{pedregosa2011}. It appends 16 features to the 54 raw inputs (Table~\ref{tab:cfa}). Let $H_w,V_w$ denote the horizontal and vertical distances to water, $H_r$ and $H_f$ the distances to roads and fire points, $E$ the elevation and $A$ the aspect.
+\begin{align}
+D_w &= \sqrt{H_w^2+V_w^2},\ \ E_v = E - V_w,\ \ E_h = E - 0.2H_w,\\
+S_{xy} &= H_x + H_y,\quad \Delta_{xy} = |H_x - H_y|,\\
+& \qquad x,y\in\{w,r,f\},\ x\neq y,\\
+(a_s,a_c) &= (\sin A,\ \cos A).
+\end{align}
+$E_v$ estimates the elevation of the nearest water surface, a proxy for the local water table and cold-air drainage, both of which shape riparian versus subalpine species. The pairwise sums and differences let an axis-aligned tree split on a diagonal in a distance plane. The sine and cosine of aspect remove the artificial discontinuity at $0^\circ/360^\circ$. Finally, the mean and range of the three hillshade layers summarize the daily solar exposure, and the soil and wilderness one-hot blocks are compacted into ordinal indices so that one split can separate groups of soil families.
+
+\begin{table}[!t]
+\centering
+\caption{Features Added by the CFA Layer}
+\label{tab:cfa}
+\begin{tabular}{p{2.9cm}p{4.9cm}}
+\toprule
+Feature(s) & Definition / rationale \\
+\midrule
+Euclid\_Dist\_Hydrology & $\sqrt{H_w^2+V_w^2}$; true 3-D water distance \\
+Elevation\_Minus\_VDH & $E-V_w$; elevation of nearest water \\
+Elevation\_Minus\_HDH & $E-0.2H_w$; slope-adjusted elevation \\
+Hydro/Fire/Road Sum, Diff (6) & $S_{xy}$, $\Delta_{xy}$; diagonal splits in distance planes \\
+Aspect\_Sin, Aspect\_Cos & circular encoding of aspect \\
+Hillshade\_Mean, Range & daily insolation level and contrast \\
+Slope\_Hydrology & $V_w/(H_w+1)$; gradient to water \\
+Soil\_Index, Wilderness\_Index & compacted one-hot categories \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Proposed model: CFA-ExtraTrees}
+The proposed pipeline is $\text{CFA}\rightarrow\text{ExtraTrees}(300)$. Because CFA lives inside the serialized pipeline, training, offline evaluation and online inference apply the identical transformation, which avoids training/serving skew~\cite{sculley2015}. For deployment the pipeline is refitted on the training and validation rows (15{,}120 cells) with 150 trees, which keeps the compressed artefact at 28.7\,MB.
+
+% ---------------------------------------------------------------------
+\section{Experimental Setup}
+All models are fitted on the 11{,}340 training rows only and evaluated on the validation and test partitions. Stochastic models are run with seeds $\{42, 7, 2026\}$, and we report mean $\pm$ standard deviation. Significance on the test set uses the continuity-corrected McNemar test~\cite{mcnemar1947}, which Dietterich recommends for comparing classifiers on a single large test set~\cite{dietterich1998}. The experiments used Python~3.14, scikit-learn~1.10, NumPy~2.5 and pandas~3.1 on a Windows~11 workstation. The single script \texttt{research/train\_eval.py} regenerates every number, table and figure in this paper.
+
+% ---------------------------------------------------------------------
+\section{Results}
+\subsection{Overall comparison}
+Table~\ref{tab:results} and Fig.~\ref{fig:acc} summarize the results. Our LDA reproduces the published 58.38\,\% to two decimals, which confirms that the split is the original one. The re-implemented ANN reaches 67.39\,\%, 3.2 points below the published 70.58\,\%; the gap is plausibly due to the original authors' extensive manual tuning of learning rate and momentum. CFA-ExtraTrees reaches 78.51\,\%, the best on every metric, with very low variance across seeds ($\pm0.06$).
+
+\begin{table*}[!t]
+\centering
+\caption{Performance Under the Blackard--Dean Protocol (Train 11{,}340 / Test 565{,}892). Mean $\pm$ Std over Three Seeds.}
+\label{tab:results}
+\begin{tabular}{lcccccc}
+\toprule
+Model & Val. acc. (\%) & Test acc. (\%) & Macro-F1 (\%) & Cohen's $\kappa$ & Fit (s) & Test predict (s) \\
+\midrule
+LDA (baseline)~\cite{blackard1999}  & 65.37 & 58.38 & 43.73 & 0.400 & 0.34 & 0.41 \\
+ANN 54--120--7 (baseline)           & $79.37\pm0.64$ & $67.39\pm0.51$ & 53.87 & 0.514 & 18.77 & 1.35 \\
+Random Forest~\cite{breiman2001}    & $85.13\pm0.17$ & $73.40\pm0.02$ & 61.04 & 0.598 & 1.74 & 9.53 \\
+Extra Trees~\cite{geurts2006}       & $85.24\pm0.09$ & $73.90\pm0.01$ & 61.55 & 0.604 & 1.50 & 12.13 \\
+Random Forest + CFA                 & $87.43\pm0.14$ & $75.81\pm0.02$ & 64.67 & 0.631 & 2.24 & 8.84 \\
+\textbf{CFA-ExtraTrees (proposed)}  & $\mathbf{88.99\pm0.05}$ & $\mathbf{78.51\pm0.06}$ & \textbf{67.43} & \textbf{0.669} & 1.95 & 12.03 \\
+\midrule
+\multicolumn{7}{l}{\footnotesize Published reference~\cite{blackard1999}: ANN 70.58\,\%, discriminant analysis 58.38\,\% test accuracy.}\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{accuracy_comparison.pdf}
+\caption{Test accuracy on 565{,}892 held-out cells (error bars: std over seeds). The proposed model is highlighted.}
+\label{fig:acc}
+\end{figure}
+
+\subsection{Ablation: features versus learner}
+Changing the learner from RF to ET on raw features adds only $+0.50$ points. Adding CFA adds $+2.41$ points to RF and $+4.61$ points to ET. The features therefore account for most of the improvement, and they help ET more than RF. This fits ET's random thresholds: they sample the new diagonal and elevation-adjusted axes more uniformly than RF's optimized splits, which focus on the few strongest raw variables. On validation data the ranking is the same (88.99\,\% vs.\ 85.13\,\%).
+
+\subsection{Statistical significance}
+On the test set, CFA-ExtraTrees is right where RF is wrong on 41{,}605 cells and wrong where RF is right on 12{,}552 cells ($\chi^2=15{,}585$, $p<10^{-300}$). Against the ANN the counts are 86{,}997 and 21{,}958 ($\chi^2=38{,}823$). Both improvements are highly significant.
+
+\subsection{Per-class behaviour}
+Fig.~\ref{fig:recall} and Fig.~\ref{fig:cm} show that the main remaining error is confusion between the two dominant classes, Spruce/Fir and Lodgepole Pine (recall 80.2\,\% and 73.6\,\%). The two occupy overlapping elevation bands, so cartographic variables alone separate them poorly. Minority classes are recognized very well (Cottonwood/Willow 98.4\,\%, Krummholz 97.8\,\%, Aspen 96.1\,\%), because the balanced training set gives each class equal weight. The macro-F1 of 67.4\,\% is lower than accuracy mainly because of precision on rare classes: on a test set where they are scarce, even a small false-positive rate from the large classes swamps their few true cases.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{per_class_recall.pdf}
+\caption{Per-class test recall of the neural baseline, Random Forest and CFA-ExtraTrees.}
+\label{fig:recall}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.82\columnwidth]{confusion_matrix.pdf}
+\caption{Row-normalized test confusion matrix of CFA-ExtraTrees.}
+\label{fig:cm}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{System Architecture, DevOps Pipeline \& Reproducibility}
+\label{sec:devops}
+This section documents how the research is packaged, tested, deployed and configured, so that any reviewer can reproduce both the numbers and the running system from the public repository.
+
+\subsection{Multi-technology architecture}
+The platform has three independently built services connected by a user-defined Docker bridge network, \texttt{covertype-net} (Fig.~\ref{fig:arch}).
+\begin{itemize}
+\item \textbf{Frontend (Angular~22, TypeScript):} a standalone-component single-page application. It provides registration and login, a paginated and filterable catalog of 210 labelled forest plots drawn from the test partition, a 54-feature input form with ecological presets, probability visualizations and a history of submitted results. The production bundle (356\,kB raw, 89\,kB gzip) is served by Nginx, which also reverse-proxies \texttt{/api/*} to the PHP container, so the browser sees a single origin.
+\item \textbf{Backend (PHP~8.3, Composer):} the mandatory business tier. It runs a front-controller REST API on Apache. User registration and login use \texttt{password\_hash} and SHA-256-hashed, expiring bearer tokens; data live in SQLite through PDO. The API serves the record catalog, validates the 54 features (numeric ranges and exactly-one-hot groups), orchestrates inference by calling the ML service with cURL, and persists every result. A configurable CORS policy (\texttt{CORS\_ALLOWED\_ORIGINS}) permits direct cross-origin access from the UI and rejects other origins.
+\item \textbf{ML service (Python~3.12, Flask, Gunicorn):} loads the serialized CFA-ExtraTrees pipeline and exposes \texttt{/health}, \texttt{/model-info} and \texttt{/predict}. It has no host port and is reachable only by the PHP tier over the internal network.
+\end{itemize}
+
+\begin{figure}[!t]
+\centering
+\setlength{\fboxsep}{4pt}
+\fbox{\begin{minipage}{0.94\columnwidth}\footnotesize\centering
+\textbf{Browser}\\[1pt] $\downarrow$ HTTP :80\\[1pt]
+\colorbox{blue!8}{\parbox{0.9\linewidth}{\centering \textbf{frontend} --- Angular 22 + Nginx (static UI, \texttt{/api} reverse proxy)}}\\[1pt]
+$\downarrow$ REST/JSON over the \texttt{covertype-net} bridge\\(:8080 also published for CORS mode)\\[1pt]
+\colorbox{orange!10}{\parbox{0.9\linewidth}{\centering \textbf{backend-php} --- PHP 8.3 + Apache: auth, catalog, validation, results (SQLite volume)}}\\[1pt]
+$\downarrow$ internal HTTP :5000 (not published)\\[1pt]
+\colorbox{green!10}{\parbox{0.9\linewidth}{\centering \textbf{ml-service} --- Flask + Gunicorn: CFA-ExtraTrees pipeline}}
+\end{minipage}}
+\caption{Runtime architecture. Each tier is a separate Docker image orchestrated by one \texttt{compose.yaml}.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Containerization and Docker Compose}
+Each tier has its own multi-stage Dockerfile and \texttt{.dockerignore}, which exclude \texttt{vendor/}, \texttt{node\_modules/}, virtual environments, caches, tests and secrets. The PHP image installs Composer dependencies in a \texttt{composer:2} stage and copies only \texttt{vendor/} into \texttt{php:8.3-apache}. The frontend compiles in \texttt{node:24-alpine} and ships on \texttt{nginx:1.27-alpine} (74\,MB). The ML image builds wheels in a builder stage and runs as a non-root user. Images carry semantic tags (\texttt{v1.0.0}, plus \texttt{latest} when published to GHCR). All runtime configuration (ML URL, CORS origins, database path, token lifetime, published ports, model path, frontend API base URL) comes from a \texttt{.env} file documented in \texttt{.env.example}. Health checks and \texttt{depends\_on: condition: service\_healthy} order the start-up as ML $\rightarrow$ PHP $\rightarrow$ UI, and the whole platform starts with a single command:
+\begin{lstlisting}
+cp .env.example .env && docker compose up -d --build
+\end{lstlisting}
+
+\subsection{Decoupled and combined CI/CD pipelines}
+The monorepo uses path-filtered GitHub Actions workflows (Table~\ref{tab:ci}), with branches \texttt{main}, \texttt{develop} and \texttt{feature/*}.
+\textbf{Pipeline 1, \texttt{backend-ci.yml}}, runs only when \texttt{backend-php/**} changes. It sets up PHP~8.3, validates \texttt{composer.json}, runs \texttt{composer install}, \texttt{php -l} on every file and PHPStan at level~6, then PHPUnit (17 tests, 83 assertions), and archives a JUnit report and a production tarball.
+\textbf{Pipeline 2, \texttt{frontend-ci.yml}}, runs only when \texttt{frontend/**} changes. It runs \texttt{npm ci}, ESLint with angular-eslint, a strict TypeScript check, Vitest unit tests (10 tests) and the production build, and uploads the bundle.
+Because their path filters and jobs are disjoint, a backend failure can never mark the frontend run as failed or passed, and vice versa (\emph{failure isolation}). A third, optional path-filtered workflow tests the Python service (8 pytest tests).
+\textbf{Pipeline 3, \texttt{integration-e2e.yml}}, is the combined quality gate. It builds all images, starts the stack with \texttt{docker compose up --wait}, runs curl smoke tests and an end-to-end suite of 25 assertions, and runs the Ansible playbook twice. The E2E suite covers registration, duplicate and wrong-password rejection, login, session lookup, catalog listing, filtering and detail, unauthenticated and invalid-input rejection, inference on ten Krummholz records, persistence and retrieval of submitted results, and CORS allow/deny. The jobs \texttt{publish-images} (GHCR) and \texttt{deploy-ec2} (SSH to EC2) declare \texttt{needs: e2e}, so \emph{a single failed assertion blocks every deployment}. Writing the suite paid off immediately: its first run caught a real integration defect, Apache stripping the \texttt{Authorization} header before PHP. Unit tests with in-process requests could not have revealed this; it was fixed in \texttt{.htaccess}.
+
+\begin{table}[!t]
+\centering
+\caption{GitHub Actions Workflows}
+\label{tab:ci}
+\begin{tabular}{>{\raggedright}p{1.7cm}>{\raggedright}p{2.0cm}>{\raggedright\arraybackslash}p{3.9cm}}
+\toprule
+Workflow & Trigger & Gates \\
+\midrule
+backend-ci & \texttt{backend-php/} changes & composer validate/install, php -l, PHPStan L6, PHPUnit, artifacts \\
+frontend-ci & \texttt{frontend/} changes & npm ci, ESLint, tsc, Vitest, prod build, artifacts \\
+ml-service-ci & \texttt{ml-service/} changes & pip install, pytest \\
+integration-e2e & main/develop, PR & compose up, curl, 25 E2E assertions, Ansible $\times$2 $\rightarrow$ GHCR publish, EC2 deploy \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{AWS EC2 deployment}
+The stack is hosted on an Ubuntu~24.04 LTS EC2 instance (t3.small: 2 vCPU, 2\,GiB RAM plus 2\,GiB swap, 20\,GB gp3, IMDSv2 required) with SSH key-pair access. A least-privilege Security Group allows inbound TCP~22 from the administrator's /32 only, 80 and 443 from anywhere for the UI, and 8080 for the PHP API in CORS mode. Port 5000 of the ML service is never exposed. The idempotent script \texttt{infra/aws/ec2-bootstrap.sh}, usable as EC2 user data or over SSH, installs Docker Engine, the Compose plugin and Ansible, clones the repository, injects the instance's public IP into the CORS policy, starts the stack, applies the Ansible playbook and runs the E2E suite against the public address. Optionally, \texttt{provision.sh} creates the key pair, Security Group and instance with the AWS CLI. Table~\ref{tab:deploy} lists runtime measurements of the containerized stack, taken with \texttt{e2e/benchmark.py} over 100 requests per endpoint. On EC2 the same benchmark is run against the public IP, and the results are recorded in the repository README.
+
+\begin{table}[!t]
+\centering
+\caption{Runtime Measurements of the Containerized Stack}
+\label{tab:deploy}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Endpoint (Nginx $\rightarrow$ PHP) & p50 (ms) & p95 (ms) & mean (ms) \\
+\midrule
+GET /api/health (+ML ping) & 11.7 & 25.4 & 13.9 \\
+GET /api/records & 8.2 & 22.4 & 10.8 \\
+POST /api/predict (+ML, DB) & 51.5 & 72.5 & 54.4 \\
+\midrule
+\multicolumn{4}{l}{Image sizes: frontend 74\,MB, backend-php 713\,MB, ml-service 864\,MB}\\
+\multicolumn{4}{l}{Idle memory: frontend 9\,MiB, PHP 22\,MiB, ML 1.06\,GiB}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Profiling the serving path exposed an engineering detail: the first serving version took 200\,ms per request. It called \texttt{predict} and then \texttt{predict\_proba}, each dispatching 150 trees to a thread pool. Deriving the label from a single probability pass and running the trees serially for single-row requests cut the median latency four-fold, to 51.5\,ms, without changing any prediction.
+
+\subsection{Ansible configuration management}
+\sloppy
+An inventory (\texttt{ansible/inventory.ini}) targets all three running containers through the \texttt{community.docker.docker} connection plugin, so no SSH daemon is needed inside them. The playbook \texttt{install\_monitoring.yml} detects each container's package manager (apk on Alpine, apt on Debian), installs \texttt{htop}, \texttt{curl} and \texttt{net-tools} only when a binary is missing, and verifies that each tool runs. Because every task uses the \texttt{raw} module, no Python interpreter is required in the Nginx and PHP images. A first run reports \texttt{changed=1} per container; a second run reports \texttt{changed=0, failed=0} on all three hosts, which proves idempotency. The CI gate enforces this automatically. On Windows, the playbook runs from a containerized control node (\texttt{ansible/run.sh}) that mounts the Docker socket.
+
+\subsection{Reproducibility checklist}
+The repository contains: the official compressed dataset (\texttt{dataset/raw/covtype.data.gz}) with a download script, a data dictionary and a preprocessing script that emits a stratified sample and the catalog seed; the experiment runner that regenerates Tables~\ref{tab:results} and Figs.~\ref{fig:acc}--\ref{fig:cm}, with raw metrics in \texttt{research/results/metrics.json}; the exact serving pipeline (\texttt{ml-service/models/model\_bundle.joblib}) with pinned library versions; and all Dockerfiles, workflows, Ansible and AWS scripts, together with the LaTeX source of this manuscript.
+
+% ---------------------------------------------------------------------
+\section{Discussion and Limitations}
+CFA is cheap: it is computed in microseconds and adds less than 0.5\,s to training. It is also interpretable, since every feature has a physical meaning, and it transfers to other learners, as the RF results show. Several limitations remain. First, we follow the original protocol, whose balanced training set favours minority-class recall over overall precision. Recalibrating posteriors to the field prior could trade these off, if the application requires it. Second, the training, validation and test rows are not spatially blocked, so spatial autocorrelation may still flatter all models equally. Third, we compare against classical baselines and tree ensembles only; gradient boosting~\cite{chen2016} and modern tabular deep networks are natural extensions. On the engineering side, SQLite and a single EC2 instance suit a research demonstrator. A production deployment would add managed TLS, a managed relational database and horizontal scaling of the ML tier.
+
+% ---------------------------------------------------------------------
+\section{Conclusion}
+We presented CFA-ExtraTrees, a cartographic feature augmentation layer combined with Extremely Randomized Trees for forest cover type prediction. Under the strict 11{,}340-cell training protocol of Blackard and Dean, it raises held-out accuracy on 565{,}892 cells from 70.58\,\% (published neural network) and 73.40\,\% (Random Forest) to 78.51\,\%, with significant gains on every metric. The research is delivered as a reproducible, cloud-hosted system: Angular, PHP and Python services in Docker Compose, guarded by decoupled and combined CI pipelines, deployed on AWS EC2 and configured with Ansible. Anyone can therefore re-run both the experiments and the application from a single repository.
+
+\section*{Data and Code Availability}
+The UCI Covertype data are public under CC~BY~4.0~\cite{uci_covertype}. All code, configuration, trained model and this manuscript are at \url{https://github.com/miraman699/DevOps}.
+
+\section*{Acknowledgment}
+The author thanks the Department of Creative Technologies for the DevOps Laboratory capstone framework, and J.~A.~Blackard, D.~J.~Dean and the USDA Forest Service for releasing the Covertype data.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

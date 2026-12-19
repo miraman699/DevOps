@@ -15,7 +15,7 @@
         <div class="server-badge" [class.connected]="serverConnected === true" [class.disconnected]="serverConnected === false">
           <span class="beacon"></span>
           @if (serverConnected === true) {
-            <span>Flask API Active (:5000)</span>
+            <span>PHP API {{serverInfo?.version}} · ML {{serverInfo?.ml_service?.status}}</span>
           } @else if (serverConnected === false) {
             <span>Backend Offline</span>
           } @else {
@@ -50,7 +50,7 @@
           <div class="notice-icon">ℹ️</div>
           <div class="notice-body">
             <strong>Static Demonstration Mode (GitHub Pages)</strong>
-            <p>This static view showcases the validated feature schema and user experience. Full live machine learning predictions run locally with Flask backend on port 5000.</p>
+            <p>This static view showcases the feature schema and user experience. Live predictions run on the Docker Compose stack (Angular → PHP API → Flask ML service), deployed on AWS EC2.</p>
           </div>
         </div>
       }
@@ -74,6 +74,8 @@
     </section>
 
     <!-- Interactive Grid Form -->
+    <app-workspace (recordSelected)="loadRecord($event)" (userChanged)="onUserChanged($event)"></app-workspace>
+
     <form (ngSubmit)="submit()" class="app-layout">
       <div class="form-column">
 
@@ -456,7 +458,7 @@
             <div class="loading-state">
               <div class="loading-ring"></div>
               <h3>Evaluating Tree Cover Types…</h3>
-              <p>Executing trained pipeline preprocessing and random forest estimators.</p>
+              <p>PHP API is validating the payload and calling the CFA-ExtraTrees ML service.</p>
             </div>
           }
 
@@ -464,7 +466,14 @@
             <div class="prediction-view">
               <div class="primary-result">
                 <span class="result-badge">Dominant Class Output</span>
-                <h3 class="predicted-name">{{result.prediction}}</h3>
+                <h3 class="predicted-name" data-testid="prediction">{{result.prediction}}</h3>
+                @if (submission?.true_class) {
+                  <p class="result-summary" data-testid="ground-truth">
+                    Ground truth for record #{{submission?.record_id}}: <strong>{{coverNames[submission!.true_class!]}}</strong>
+                    {{submission?.correct ? '✓ correct' : '✗ misclassified'}}
+                  </p>
+                }
+                <p class="result-summary">Saved as submission #{{submission?.prediction_id}} · {{result.model}} v{{result.model_version}} · {{result.latency_ms}} ms</p>
                 <p class="result-summary">
                   High-probability ecological habitat match based on topographic elevation of {{values['Elevation']}}m and {{wildernessNames['Wilderness_Area_' + selectedWilderness]}}.
                 </p>
@@ -516,7 +525,7 @@
             </div>
             <div class="meta-item">
               <dt>Model Pipeline</dt>
-              <dd>StandardScaler + Fitted Tree Ensemble</dd>
+              <dd>Cartographic Feature Augmentation + ExtraTrees (78.5% test acc.)</dd>
             </div>
             <div class="meta-item">
               <dt>Author</dt>
@@ -530,6 +539,6 @@
 
   <!-- Footer -->
   <footer class="app-footer">
-    <p>Forest Cover Type Prediction System • Developed for DevOps Laboratory • Academic Year 2026</p>
+    <p>Forest Cover Type Prediction System • Angular → PHP 8.3 API → Python ML service • DevOps Laboratory 2026</p>
   </footer>
 </div>

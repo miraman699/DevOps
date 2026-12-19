@@ -1,0 +1,133 @@
+name: Integration & E2E Quality Gate
+
+# Pipeline 3 — combined full-stack gate. Builds every image, starts the whole platform
+# with Docker Compose, runs E2E + Ansible checks, and only then allows image publishing
+# and AWS EC2 deployment. Any failed assertion blocks the downstream jobs.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: integration-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_TAG: v1.0.0
+
+jobs:
+  e2e:
+    name: Docker Compose full-stack E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare environment file
+        run: cp .env.example .env
+
+      - name: Validate compose.yaml
+        run: docker compose config --quiet
+
+      - name: Build & start all containers simultaneously
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: docker compose ps
+        run: docker compose ps
+
+      - name: curl smoke tests
+        run: |
+          curl -fsS http://localhost/ | grep -q '<app-root'
+          curl -fsS http://localhost/api/health | tee /dev/stderr | grep -q '"ml_service":{"status":"ok"'
+          curl -fsS http://localhost:8080/api/records?limit=2
+
+      - name: End-to-end tests (auth, catalog, inference, result submission, CORS)
+        run: python3 e2e/test_e2e.py --frontend http://localhost --backend http://localhost:8080 | tee e2e-report.txt
+
+      - name: Ansible — install & verify monitoring tools in every container (run twice for idempotency)
+        run: |
+          pip install --quiet ansible-core
+          ansible-galaxy collection install community.docker
+          cd ansible
+          ansible-playbook -i inventory.ini install_monitoring.yml | tee ../ansible-run1.txt
+          ansible-playbook -i inventory.ini install_monitoring.yml | tee ../ansible-run2.txt
+          grep -E "changed=0 +unreachable=0 +failed=0" ../ansible-run2.txt | wc -l | grep -q 3
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-evidence
+          path: |
+            e2e-report.txt
+            ansible-run1.txt
+            ansible-run2.txt
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  publish-images:
+    name: Publish semantic-tagged images (GHCR)
+    needs: e2e
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build, tag (vX.Y.Z + latest) and push
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          export IMAGE_REGISTRY=ghcr.io/$OWNER/covertype
+          cp .env.example .env
+          docker compose build
+          for svc in ml-service backend-php frontend; do
+            docker tag $IMAGE_REGISTRY/$svc:$IMAGE_TAG $IMAGE_REGISTRY/$svc:latest
+            docker push $IMAGE_REGISTRY/$svc:$IMAGE_TAG
+            docker push $IMAGE_REGISTRY/$svc:latest
+          done
+
+  deploy-ec2:
+    name: Deploy to AWS EC2
+    needs: e2e
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check deployment secrets
+        id: secrets
+        run: |
+          if [ -z "${{ secrets.EC2_HOST }}" ] || [ -z "${{ secrets.EC2_SSH_KEY }}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::EC2_HOST / EC2_SSH_KEY secrets not set — skipping deployment (gate still enforced)."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pull & restart stack on EC2
+        if: steps.secrets.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER || 'ubuntu' }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            cd ~/DevOps
+            git fetch --all && git reset --hard origin/main
+            docker compose up -d --build --wait
+            docker compose ps
+      - name: Verify public endpoint
+        if: steps.secrets.outputs.configured == 'true'
+        run: curl -fsS --retry 10 --retry-delay 6 http://${{ secrets.EC2_HOST }}/api/health

@@ -1,0 +1,86 @@
+<section class="workspace">
+  <!-- Account -->
+  <div class="ws-card" id="account">
+    <h2 class="ws-title">Account</h2>
+    @if (user) {
+      <p class="ws-welcome">Signed in as <strong data-testid="user-name">{{user.name}}</strong><br><span class="muted">{{user.email}}</span></p>
+      <div class="ws-stats">
+        <div><span class="stat-num">{{history.length}}</span><span class="muted">submissions</span></div>
+        <div><span class="stat-num">{{accuracy}}</span><span class="muted">agreement with ground truth</span></div>
+      </div>
+      <button type="button" class="ws-btn ghost" (click)="logout()">Log out</button>
+    } @else {
+      <div class="ws-tabs">
+        <button type="button" [class.active]="mode === 'login'" (click)="mode = 'login'">Log in</button>
+        <button type="button" [class.active]="mode === 'register'" (click)="mode = 'register'">Register</button>
+      </div>
+      <form class="ws-form" (ngSubmit)="submitAuth()">
+        @if (mode === 'register') {
+          <input name="name" [(ngModel)]="name" placeholder="Full name" required autocomplete="name">
+        }
+        <input name="email" type="email" [(ngModel)]="email" placeholder="Email" required autocomplete="email">
+        <input name="password" type="password" [(ngModel)]="password" placeholder="Password (min 8 chars)" required
+               [autocomplete]="mode === 'register' ? 'new-password' : 'current-password'">
+        <button type="submit" class="ws-btn">{{mode === 'register' ? 'Create account' : 'Log in'}}</button>
+      </form>
+      @if (authError) { <p class="ws-error" role="alert">{{authError}}</p> }
+      <p class="muted small">Accounts, sessions and results are stored by the PHP backend (SQLite).</p>
+    }
+  </div>
+
+  <!-- Catalog -->
+  <div class="ws-card wide" id="catalog">
+    <div class="ws-head">
+      <h2 class="ws-title">Forest Plot Catalog <span class="muted">({{total}} held-out test records)</span></h2>
+      <select [ngModel]="coverFilter" (ngModelChange)="filter($event)" name="coverFilter" aria-label="Filter by cover type">
+        <option [ngValue]="null">All cover types</option>
+        @for (id of coverIds; track id) { <option [ngValue]="id">{{coverNames[id]}}</option> }
+      </select>
+    </div>
+    @if (catalogError) { <p class="ws-error">{{catalogError}}</p> }
+    <table class="ws-table">
+      <thead><tr><th>#</th><th>Elevation</th><th>Wilderness</th><th>Soil</th><th>True cover</th><th></th></tr></thead>
+      <tbody>
+        @for (r of records; track r.id) {
+          <tr>
+            <td>{{r.id}}</td><td>{{r.elevation}} m</td><td>{{r.wilderness_name}}</td><td>{{r.soil_type}}</td>
+            <td>{{r.cover_name}}</td>
+            <td><button type="button" class="ws-btn small" (click)="select(r)">Load</button></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    <div class="ws-pager">
+      <button type="button" class="ws-btn ghost small" [disabled]="page <= 1" (click)="loadRecords(page - 1)">‹ Prev</button>
+      <span class="muted">Page {{page}} / {{pages}}</span>
+      <button type="button" class="ws-btn ghost small" [disabled]="page >= pages" (click)="loadRecords(page + 1)">Next ›</button>
+    </div>
+  </div>
+
+  <!-- History -->
+  @if (user) {
+    <div class="ws-card full" id="history">
+      <h2 class="ws-title">Submitted Results</h2>
+      @if (!history.length) {
+        <p class="muted">No submissions yet. Load a record or a preset and run inference.</p>
+      } @else {
+        <table class="ws-table">
+          <thead><tr><th>ID</th><th>Record</th><th>Predicted</th><th>Confidence</th><th>Truth</th><th>Submitted</th></tr></thead>
+          <tbody>
+            @for (h of history; track h.id) {
+              <tr>
+                <td>{{h.id}}</td><td>{{h.record_id ?? 'manual'}}</td><td>{{h.class_name}}</td>
+                <td>{{(h.confidence * 100).toFixed(1)}}%</td>
+                <td>
+                  @if (h.correct === null) { — }
+                  @else { <span [class.ok]="h.correct" [class.bad]="!h.correct">{{coverNames[h.true_class!]}} {{h.correct ? '✓' : '✗'}}</span> }
+                </td>
+                <td class="muted">{{h.created_at}}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  }
+</section>

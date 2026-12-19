@@ -1,7 +1,7 @@
 name: Deploy Angular to GitHub Pages
 on:
   workflow_run:
-    workflows: [Full-stack CI]
+    workflows: ["Frontend CI (Angular)"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
