@@ -1,0 +1,4 @@
+NAME                    CPU %     MEM USAGE / LIMIT
+covertype-backend-php   0.01%     22.41MiB / 11.53GiB
+covertype-frontend      9.16%     9.23MiB / 11.53GiB
+covertype-ml-service    0.02%     1.056GiB / 11.53GiB

@@ -1,14 +1,62 @@
+# Forest Cover Type research platform — single command:
+#   docker compose up -d --build
+# Services: frontend (Angular+Nginx) -> backend-php (PHP 8.3 API) -> ml-service (Flask, internal only)
+name: covertype
+
 services:
-  backend:
-    build: ./backend
-    container_name: covertype-backend
+  ml-service:
+    build:
+      context: ./ml-service
+    image: ${IMAGE_REGISTRY:-covertype}/ml-service:${IMAGE_TAG:-v1.0.0}
+    container_name: covertype-ml-service
+    environment:
+      MODEL_PATH: ${MODEL_PATH:-/app/models/model_bundle.joblib}
+      PORT: 5000
+    expose:
+      - "5000"
+    networks: [covertype-net]
+    restart: unless-stopped
+
+  backend-php:
+    build:
+      context: ./backend-php
+    image: ${IMAGE_REGISTRY:-covertype}/backend-php:${IMAGE_TAG:-v1.0.0}
+    container_name: covertype-backend-php
+    environment:
+      ML_SERVICE_URL: ${ML_SERVICE_URL:-http://ml-service:5000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost,http://localhost:4200}
+      DB_PATH: ${DB_PATH:-/var/www/html/var/app.sqlite}
+      TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-86400}
     ports:
-      - "5000:5000"
+      - "${BACKEND_PORT:-8080}:80"
+    volumes:
+      - php-data:/var/www/html/var
+    depends_on:
+      ml-service:
+        condition: service_healthy
+    networks: [covertype-net]
+    restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+    image: ${IMAGE_REGISTRY:-covertype}/frontend:${IMAGE_TAG:-v1.0.0}
     container_name: covertype-frontend
+    environment:
+      API_BASE_URL: ${API_BASE_URL:-}
+      BACKEND_UPSTREAM: backend-php:80
     ports:
-      - "4200:4200"
+      - "${FRONTEND_PORT:-80}:80"
     depends_on:
-      - backend
+      backend-php:
+        condition: service_healthy
+    networks: [covertype-net]
+    restart: unless-stopped
+
+networks:
+  covertype-net:
+    driver: bridge
+    name: covertype-net
+
+volumes:
+  php-data:

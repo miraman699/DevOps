@@ -1,0 +1,8 @@
+RewriteEngine On
+# Apache/mod_php strips the Authorization header by default: forward Bearer tokens to PHP
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+CGIPassAuth On
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [QSA,L]

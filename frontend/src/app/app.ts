@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -9,19 +9,22 @@ import {
   WILDERNESS_NAMES,
   SOIL_DESCRIPTIONS,
   PRESET_PROFILES,
-  PresetProfile,
-  Feature
+  PresetProfile
 } from './feature-schema';
 import {
   PredictionService,
   PredictionResponse,
-  HealthResponse
+  HealthResponse,
+  RecordDetail,
+  SubmissionResponse,
+  User
 } from './prediction.service';
+import { Workspace, COVER_NAMES } from './workspace';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, Workspace],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
@@ -34,9 +37,15 @@ export class App implements OnInit {
   readonly soilDescriptions = SOIL_DESCRIPTIONS;
   readonly presets = PRESET_PROFILES;
 
+  readonly coverNames = COVER_NAMES;
   readonly deployedStatic = typeof window !== 'undefined'
-    ? !['localhost', '127.0.0.1'].includes(window.location.hostname)
+    ? window.location.hostname.endsWith('github.io')
     : false;
+
+  @ViewChild(Workspace) workspace?: Workspace;
+  user: User | null = null;
+  recordId: number | null = null;
+  submission: SubmissionResponse | null = null;
 
   // Form values (all 54 features)
   values: Record<string, number | null> = {};
@@ -52,6 +61,7 @@ export class App implements OnInit {
   activePresetName = 'Validation Sample #1';
 
   private api = inject(PredictionService);
+  private cdr = inject(ChangeDetectorRef);
 
   ngOnInit() {
     this.applyPreset(this.presets[0]);
@@ -65,14 +75,39 @@ export class App implements OnInit {
       next: res => {
         this.serverConnected = true;
         this.serverInfo = res;
+        this.cdr.markForCheck();
       },
       error: () => {
         this.serverConnected = false;
+        this.cdr.markForCheck();
       }
     });
   }
 
+  onUserChanged(user: User | null) {
+    this.user = user;
+  }
+
+  loadRecord(rec: RecordDetail) {
+    this.cdr.markForCheck();
+    this.activePresetName = `Catalog record #${rec.id}`;
+    this.recordId = rec.id;
+    this.error = '';
+    this.result = null;
+    this.submission = null;
+    for (const [k, v] of Object.entries(rec.features)) {
+      this.values[k] = v;
+    }
+    this.selectedWilderness = rec.wilderness_area;
+    this.selectedSoil = rec.soil_type;
+    if (typeof document !== 'undefined') {
+      document.querySelector('form.app-layout')?.scrollIntoView?.({ behavior: 'smooth' });
+    }
+  }
+
   applyPreset(preset: PresetProfile) {
+    this.recordId = null;
+    this.submission = null;
     this.activePresetName = preset.name;
     this.error = '';
     this.result = null;
@@ -142,7 +177,11 @@ export class App implements OnInit {
     this.result = null;
 
     if (this.deployedStatic) {
-      this.error = 'Static GitHub Pages demonstration: Launch Flask and Angular locally for live model predictions.';
+      this.error = 'Static GitHub Pages demonstration: run the Docker Compose stack for live predictions.';
+      return;
+    }
+    if (!this.user) {
+      this.error = 'Please log in or register (Account panel above) to submit predictions.';
       return;
     }
 
@@ -158,18 +197,23 @@ export class App implements OnInit {
     }
 
     this.loading = true;
-    this.api.predict(payload).subscribe({
+    this.api.predict(payload, this.recordId).subscribe({
       next: res => {
-        this.result = res;
+        this.submission = res;
+        this.result = res.result;
         this.loading = false;
         this.serverConnected = true;
+        this.workspace?.refreshHistory();
+        this.cdr.markForCheck();
       },
       error: err => {
         this.loading = false;
-        this.serverConnected = false;
+        this.serverConnected = err.status !== 0;
         this.error = `Inference API Error (${err.status || 'Offline'}): ${
-          err.error?.error || err.error?.detail || err.message || 'Check local Flask terminal at 127.0.0.1:5000'
+          [err.error?.error, Array.isArray(err.error?.detail) ? err.error.detail.join('; ') : err.error?.detail]
+            .filter(Boolean).join(' — ') || err.message || 'PHP API unreachable'
         }`;
+        this.cdr.markForCheck();
       }
     });
   }

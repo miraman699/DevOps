@@ -1,4 +1,9 @@
-node_modules
-dist
-.angular
+node_modules/
+dist/
+.angular/
+coverage/
+e2e/
 .git
+.env
+.env.*
+*.log
