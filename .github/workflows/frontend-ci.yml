@@ -1,0 +1,58 @@
+name: Frontend CI (Angular)
+
+# Pipeline 2 — runs ONLY when the Angular frontend changes (path-filtered, isolated from backend CI)
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-ci.yml'
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: frontend
+
+jobs:
+  angular:
+    name: Node 24 — ESLint, unit tests, production build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint (ESLint + angular-eslint)
+        run: npm run lint
+
+      - name: Type check (TypeScript strict)
+        run: npx tsc -p tsconfig.app.json --noEmit
+
+      - name: Unit tests (Vitest)
+        run: npm test -- --watch=false
+
+      - name: Production build
+        run: npm run build -- --configuration production
+
+      - name: Archive production bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist/
+          retention-days: 14

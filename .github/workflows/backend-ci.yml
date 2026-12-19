@@ -1,0 +1,77 @@
+name: Backend CI (PHP)
+
+# Pipeline 1 — runs ONLY when the PHP backend changes (path-filtered, isolated from frontend CI)
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+    paths:
+      - 'backend-php/**'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'backend-php/**'
+      - '.github/workflows/backend-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: backend-php
+
+jobs:
+  php:
+    name: PHP ${{ matrix.php }} — lint, PHPStan, PHPUnit
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.3']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, curl, json
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate composer.json / composer.lock
+        run: composer validate --strict
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: backend-php/vendor
+          key: composer-${{ runner.os }}-${{ matrix.php }}-${{ hashFiles('backend-php/composer.lock') }}
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Syntax check (php -l)
+        run: find src public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Static analysis (PHPStan level 6)
+        run: vendor/bin/phpstan analyse --no-progress --error-format=github
+
+      - name: Unit & API tests (PHPUnit)
+        run: vendor/bin/phpunit --log-junit build/junit.xml --testdox
+
+      - name: Package build artifact
+        run: |
+          composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+          mkdir -p build
+          tar -czf build/backend-php-${{ github.sha }}.tar.gz src public data vendor composer.json composer.lock
+
+      - name: Archive build artifacts & test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-php-build
+          path: |
+            backend-php/build/junit.xml
+            backend-php/build/*.tar.gz
+          retention-days: 14

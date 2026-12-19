@@ -1,31 +1,48 @@
-# Python and virtual environment
+# Python
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets
 .env
 .env.*
 !.env.example
-.ipynb_checkpoints/
+*.pem
 
-# Angular dependencies and build outputs
+# Node / Angular
 frontend/node_modules/
 frontend/dist/
 frontend/.angular/
+frontend/test-results/
+frontend/playwright-report/
 
-# OS / editor artifacts
+# PHP
+backend-php/vendor/
+backend-php/var/
+backend-php/.phpunit.cache/
+
+# Raw dataset: keep the official compressed file, ignore extracted copies
+dataset/raw/covertype.zip
+dataset/raw/covtype.data
+covtype_with_header.csv
+research/results_run.log
+
+# LaTeX build files
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.synctex.gz
+paper/*.fls
+paper/*.fdb_latexmk
+
+# OS / editor
 .DS_Store
 Thumbs.db
 .vscode/
-
-# Large raw dataset files (>10MB)
-covtype.data
-covtype.data.gz
-covtype_with_header.csv
-covertype.zip
-
-# Model bundle if exceeding GitHub size or git lfs (our bundle is 28MB, safe for GitHub <100MB)
-# backend/models/
-
-# Local logs
 *.log
+paper/main.pdf
