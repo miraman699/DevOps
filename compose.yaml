@@ -7,6 +7,8 @@ services:
   ml-service:
     build:
       context: ./ml-service
+      labels:
+        org.opencontainers.image.source: ${IMAGE_SOURCE:-https://github.com/miraman699/DevOps}
     image: ${IMAGE_REGISTRY:-covertype}/ml-service:${IMAGE_TAG:-v1.0.0}
     container_name: covertype-ml-service
     environment:
@@ -20,6 +22,8 @@ services:
   backend-php:
     build:
       context: ./backend-php
+      labels:
+        org.opencontainers.image.source: ${IMAGE_SOURCE:-https://github.com/miraman699/DevOps}
     image: ${IMAGE_REGISTRY:-covertype}/backend-php:${IMAGE_TAG:-v1.0.0}
     container_name: covertype-backend-php
     environment:
@@ -40,6 +44,8 @@ services:
   frontend:
     build:
       context: ./frontend
+      labels:
+        org.opencontainers.image.source: ${IMAGE_SOURCE:-https://github.com/miraman699/DevOps}
     image: ${IMAGE_REGISTRY:-covertype}/frontend:${IMAGE_TAG:-v1.0.0}
     container_name: covertype-frontend
     environment:
