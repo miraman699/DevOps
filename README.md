@@ -170,7 +170,17 @@ Branching: `main` (release) ← `develop` (integration) ← `feature/*` (work). 
 
 **E2E coverage:** UI served · runtime env · PHP health via proxy and direct · ML health through PHP · `X-Backend: php/*` header · CORS preflight allow + unknown-origin deny · register (201) · duplicate (409) · wrong password (401) · login · `/me` · catalog list/filter/detail/404 · predict without token (401) · invalid features (422) · 10 Krummholz predictions stored (201) · 7 probabilities summing to 1 · model = CFA-ExtraTrees · ≥7/10 correct · history list · result retrieval. Local run: **25/25 passed** ([`docs/evidence/e2e_local_output.txt`](docs/evidence/e2e_local_output.txt)). On its first run the E2E gate caught a real bug (Apache stripped the `Authorization` header), which is now fixed in `backend-php/public/.htaccess`.
 
-**Green-check screenshots:** after pushing, open the **Actions** tab. Each workflow above shows a ✅ run, and badges at the top of this README reflect the live status. Save the screenshots to `docs/evidence/ci_*.png`.
+**Green-check screenshots** (live runs: https://github.com/miraman699/DevOps/actions):
+
+| Pipeline 1 — Backend CI (PHP) ✅ | Pipeline 2 — Frontend CI (Angular) ✅ |
+|---|---|
+| ![backend-ci](docs/evidence/ci_backend_green.jpg) | ![frontend-ci](docs/evidence/ci_frontend_green.jpg) |
+| **Pipeline 3 — Integration & E2E gate on `main`** ✅ (E2E → GHCR publish → EC2 deploy) | **Pipeline 3 on `develop`** ✅ (publish/deploy correctly skipped off `main`) |
+| ![integration-e2e main](docs/evidence/ci_integration_e2e_main_green.jpg) | ![integration-e2e develop](docs/evidence/ci_integration_e2e_develop_green.jpg) |
+| **ML Service CI** ✅ | **All workflow runs** |
+| ![ml-service-ci](docs/evidence/ci_ml_service_green.jpg) | ![all](docs/evidence/ci_all_workflows.jpg) |
+
+**The gate blocking deployment, seen live.** The first `main` run of the integration workflow was red: GHCR denied `backend-php:latest` because the new package wasn't linked to the repo yet. The fix (an `org.opencontainers.image.source` label plus push retries) went green on the next run. Published images: `ghcr.io/miraman699/covertype/{ml-service,backend-php,frontend}:v1.0.0` and `:latest`. The `deploy-ec2` job succeeds without deploying until the `EC2_HOST`/`EC2_SSH_KEY` secrets are set.
 
 ---
 
