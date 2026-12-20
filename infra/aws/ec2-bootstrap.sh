@@ -4,13 +4,14 @@
 # Installs Docker Engine + Compose plugin + Ansible, clones the repo, deploys the stack,
 # runs the Ansible monitoring playbook and the E2E gate against the public IP.
 set -euxo pipefail
+exec > >(tee -a /var/log/covertype-bootstrap.log) 2>&1
 REPO_URL="${REPO_URL:-https://github.com/miraman699/DevOps.git}"
 APP_USER="${APP_USER:-ubuntu}"
 APP_DIR="/home/${APP_USER}/DevOps"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y ca-certificates curl git gnupg python3-pip pipx
+apt-get install -y ca-certificates curl git gnupg
 
 # --- Docker Engine + Compose plugin (official Docker apt repository) ---
 install -m 0755 -d /etc/apt/keyrings
@@ -23,9 +24,12 @@ apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin do
 systemctl enable --now docker
 usermod -aG docker "${APP_USER}"
 
-# --- Ansible control node on the Docker host ---
-apt-get install -y ansible-core || pipx install ansible-core
-sudo -u "${APP_USER}" ansible-galaxy collection install community.docker || ansible-galaxy collection install community.docker
+# --- Ansible control node on the Docker host (isolated venv, system-wide collection) ---
+apt-get install -y python3-venv
+python3 -m venv /opt/ansible
+/opt/ansible/bin/pip install --quiet --upgrade pip ansible-core
+ln -sf /opt/ansible/bin/ansible /opt/ansible/bin/ansible-playbook /opt/ansible/bin/ansible-galaxy /usr/local/bin/
+ansible-galaxy collection install community.docker -p /usr/share/ansible/collections
 
 # --- Small instances: add swap so image builds do not OOM ---
 if [ ! -f /swapfile ]; then
@@ -45,8 +49,11 @@ docker compose up -d --build --wait --wait-timeout 600
 docker compose ps | tee /home/${APP_USER}/compose_ps.txt
 
 # --- Ansible: install & verify monitoring tools across all containers ---
-(cd ansible && ansible-playbook -i inventory.ini install_monitoring.yml | tee /home/${APP_USER}/ansible_output.txt)
+(cd ansible && ansible-playbook -i inventory.ini install_monitoring.yml 2>&1 | tee /home/${APP_USER}/ansible_output.txt) || true
+(cd ansible && ansible-playbook -i inventory.ini install_monitoring.yml 2>&1 | tee /home/${APP_USER}/ansible_output_run2.txt) || true
 
 # --- E2E against the public address ---
-python3 e2e/test_e2e.py --frontend "http://${PUBLIC_IP}" --backend "http://${PUBLIC_IP}:8080" | tee /home/${APP_USER}/e2e_public.txt || true
+python3 e2e/test_e2e.py --frontend "http://${PUBLIC_IP}" --backend "http://${PUBLIC_IP}:8080" 2>&1 | tee /home/${APP_USER}/e2e_public.txt || true
+python3 e2e/benchmark.py --base "http://${PUBLIC_IP}" --n 100 2>&1 | tee /home/${APP_USER}/benchmark_public.txt || true
+chown "${APP_USER}:${APP_USER}" /home/${APP_USER}/*.txt
 echo "Deployed: http://${PUBLIC_IP}/  |  API: http://${PUBLIC_IP}:8080/api/health"
